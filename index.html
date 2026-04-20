@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Benford River Simulation</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+    margin: 0;
+    display: flex;
+    font-family: Arial;
+    background: #0e1117;
+    color: white;
+}
+
+/* Layout */
+.left {
+    width: 50%;
+    padding: 20px;
+}
+.right {
+    width: 50%;
+    position: relative;
+    background: linear-gradient(#06141f, #021018);
+    overflow: hidden;
+}
+
+/* River (improved) */
+.river {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 0;
+    width: 40px;
+    border-radius: 20px;
+    background: linear-gradient(
+        180deg,
+        #6ec6ff,
+        #1f8fff,
+        #0d5ec7
+    );
+    box-shadow: 0 0 20px rgba(31,143,255,0.6);
+    overflow: hidden;
+}
+
+/* Flow animation */
+.river::before {
+    content: "";
+    position: absolute;
+    width: 100%;
+    height: 200%;
+    background: repeating-linear-gradient(
+        45deg,
+        rgba(255,255,255,0.15) 0px,
+        rgba(255,255,255,0.15) 4px,
+        transparent 4px,
+        transparent 10px
+    );
+    animation: flow 2s linear infinite;
+}
+
+@keyframes flow {
+    from { transform: translateY(0); }
+    to { transform: translateY(-50%); }
+}
+
+/* Log ruler */
+.ruler {
+    position: absolute;
+    left: calc(50% + 60px);
+    bottom: 0;
+    height: 100%;
+    width: 40px;
+    font-size: 12px;
+}
+
+.tick {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    border-top: 1px solid #888;
+    padding-left: 5px;
+}
+
+/* Controls */
+.control {
+    margin: 10px 0;
+}
+
+input[type=range] {
+    width: 80%;
+}
+
+button {
+    margin: 5px;
+    padding: 6px 12px;
+}
+
+.toggle {
+    margin-top: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="left">
+    <h2>Benford Simulation</h2>
+
+    <div class="control">
+        Initial Length: <span id="lenVal">1</span> km<br>
+        <input type="range" id="initialLength" min="0.1" max="10" step="0.1" value="1">
+    </div>
+
+    <div class="control">
+        Years/sec: <span id="speedVal">1</span><br>
+        <input type="range" id="speed" min="0.1" max="10" step="0.1" value="1">
+    </div>
+
+    <button onclick="start()">Start</button>
+    <button onclick="togglePause()" id="pauseBtn">Pause</button>
+    <button onclick="stop()">Reset</button>
+
+    <div class="toggle">
+        <label><input type="checkbox" id="highlightToggle"> Highlight leading digit</label><br>
+        <label><input type="checkbox" id="rulerToggle"> Show log ruler</label>
+    </div>
+
+    <h3 id="currentLength">Length: 1 km</h3>
+
+    <canvas id="chart"></canvas>
+</div>
+
+<div class="right">
+    <div id="river" class="river"></div>
+    <div id="ruler" class="ruler"></div>
+</div>
+
+<script>
+let length;
+let interval;
+let paused = false;
+
+let counts = Array(9).fill(0);
+let total = 0;
+
+const RATE = 0.02;
+
+const benford = [0.301,0.176,0.125,0.097,0.079,0.067,0.058,0.051,0.046];
+
+// sliders
+["initialLength","speed"].forEach(id => {
+    const el = document.getElementById(id);
+    const label = document.getElementById(id==="initialLength"?"lenVal":"speedVal");
+    label.innerText = el.value;
+    el.oninput = () => label.innerText = el.value;
+});
+
+// chart
+const ctx = document.getElementById('chart').getContext('2d');
+const chart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+        labels: ['1','2','3','4','5','6','7','8','9'],
+        datasets: [
+            { label: 'Observed', data: counts },
+            { label: 'Benford', data: benford, type: 'line' }
+        ]
+    },
+    options: { animation:false }
+});
+
+function leadingDigit(x){
+    return parseInt(x.toString()[0]);
+}
+
+// log ruler
+function updateRuler() {
+    const ruler = document.getElementById("ruler");
+    ruler.innerHTML = "";
+
+    if (!document.getElementById("rulerToggle").checked) return;
+
+    for (let i = 0; i <= 5; i++) {
+        let y = i * 100;
+        let tick = document.createElement("div");
+        tick.className = "tick";
+        tick.style.bottom = y + "px";
+        tick.innerText = "10^" + i;
+        ruler.appendChild(tick);
+    }
+}
+
+function update(){
+    if(paused) return;
+
+    const speed = parseFloat(document.getElementById('speed').value);
+
+    length *= (1 + RATE * speed);
+
+    document.getElementById('currentLength').innerText =
+        "Length: " + length.toFixed(2) + " km";
+
+    const river = document.getElementById('river');
+    let height = Math.log10(length + 1) * 120;
+    river.style.height = height + "px";
+
+    // highlight digit
+    let d = leadingDigit(length);
+    if(document.getElementById("highlightToggle").checked){
+        river.style.boxShadow = `0 0 25px hsl(${d*40},100%,60%)`;
+    } else {
+        river.style.boxShadow = "0 0 20px rgba(31,143,255,0.6)";
+    }
+
+    counts[d-1]++;
+    total++;
+
+    let normalized = counts.map(c => c/total);
+    chart.data.datasets[0].data = normalized;
+    chart.update();
+
+    updateRuler();
+}
+
+function start(){
+    stop();
+    length = parseFloat(document.getElementById('initialLength').value);
+    counts = Array(9).fill(0);
+    total = 0;
+    paused = false;
+    interval = setInterval(update,100);
+}
+
+function togglePause(){
+    paused = !paused;
+    document.getElementById('pauseBtn').innerText = paused ? "Resume":"Pause";
+}
+
+function stop(){
+    clearInterval(interval);
+    length = 0;
+    document.getElementById('river').style.height = "0px";
+    counts = Array(9).fill(0);
+    total = 0;
+    chart.data.datasets[0].data = counts;
+    chart.update();
+}
+</script>
+
+</body>
+</html>
